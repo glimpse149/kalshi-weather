@@ -112,12 +112,27 @@ def build(db_path: str = "ledger/paper.db", dashboard: str = "", now=None) -> st
     return "\n".join(lines)
 
 
-def _post(token: str, chat: str, text: str) -> None:
+def _post(token: str, chat: str, text: str, tries: int = 4) -> None:
+    """Send one Telegram message, retrying network hiccups (e.g. 'connection reset')."""
+    import time
     import requests
-    r = requests.post(f"https://api.telegram.org/bot{token}/sendMessage",
-                      data={"chat_id": chat, "text": text, "disable_web_page_preview": "true"}, timeout=20)
-    print(r.status_code)
-    r.raise_for_status()
+    for i in range(tries):
+        try:
+            r = requests.post(f"https://api.telegram.org/bot{token}/sendMessage",
+                              data={"chat_id": chat, "text": text, "disable_web_page_preview": "true"}, timeout=20)
+            print(r.status_code)
+            if r.status_code < 500 and r.status_code != 429:
+                r.raise_for_status()
+                return
+        except requests.ConnectionError as e:
+            print(f"telegram connection error (try {i + 1}/{tries}): {e}")
+            if i == tries - 1:
+                raise
+        except requests.Timeout:
+            if i == tries - 1:
+                raise
+        time.sleep(3 * (i + 1))
+    raise RuntimeError("telegram: gave up after retries")
 
 
 def main() -> None:
@@ -130,8 +145,14 @@ def main() -> None:
     dash = os.environ.get("DASHBOARD_URL", "")
     if utok and uchat:
         live, paper = build_parts(dashboard=dash)
-        _post(token, chat, live)
-        _post(utok, uchat, paper)
+        failed = []
+        for tok, ch, text, name in ((token, chat, live, "live"), (utok, uchat, paper, "paper")):
+            try:
+                _post(tok, ch, text)
+            except Exception as e:          # one bot failing must not stop the other
+                failed.append(f"{name}: {e}")
+        if failed:
+            raise SystemExit("Telegram send failed -> " + "; ".join(failed))
     else:
         _post(token, chat, build(dashboard=dash))
 

@@ -67,3 +67,23 @@ def test_paper_goes_to_updates_bot_when_set(monkeypatch, tmp_path):
     monkeypatch.setenv("UPDATES_TELEGRAM_BOT_TOKEN", "UPD"); monkeypatch.setenv("UPDATES_TELEGRAM_CHAT_ID", "2")
     summary.main()
     assert posts == [("WX", "Kalshi weather - LIVE"), ("UPD", "Kalshi weather PAPER")]
+
+
+def test_post_retries_connection_reset(monkeypatch):
+    import requests
+    from kalshi_weather import summary
+    calls = []
+
+    class Ok:
+        status_code = 200
+        def raise_for_status(self): pass
+
+    def flaky(url, data, timeout):
+        calls.append(1)
+        if len(calls) < 3:
+            raise requests.ConnectionError("Connection reset by peer")
+        return Ok()
+    monkeypatch.setattr(requests, "post", flaky)
+    monkeypatch.setattr("time.sleep", lambda s: None)
+    summary._post("T", "1", "hi")
+    assert len(calls) == 3
