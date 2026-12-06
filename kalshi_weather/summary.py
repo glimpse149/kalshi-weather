@@ -84,7 +84,8 @@ def v2_lines(db) -> list[str]:
     return ["V2 tests:"] + rows if rows else []
 
 
-def build(db_path: str = "ledger/paper.db", dashboard: str = "", now=None) -> str:
+def build_parts(db_path: str = "ledger/paper.db", dashboard: str = "", now=None) -> tuple[str, str]:
+    """(live message, paper message)."""
     from .live import from_env, status
     s = start = err = None
     try:
@@ -94,22 +95,45 @@ def build(db_path: str = "ledger/paper.db", dashboard: str = "", now=None) -> st
     except Exception as e:
         err = type(e).__name__
     now = now or datetime.now(timezone.utc)
-    lines = [f"Kalshi weather - {now:%b %d}", ""] + live_lines(s, start, err) + [""] + paper_lines(db_path, now)
+    live = [f"Kalshi weather - {now:%b %d}", ""] + live_lines(s, start, err)
+    paper = [f"Kalshi weather PAPER - {now:%b %d}", ""] + paper_lines(db_path, now)
+    if dashboard:
+        live += ["", dashboard]
+        paper += ["", dashboard]
+    return "\n".join(live), "\n".join(paper)
+
+
+def build(db_path: str = "ledger/paper.db", dashboard: str = "", now=None) -> str:
+    """Everything in one message: live on top, paper below (used when there's no updates bot)."""
+    live, paper = build_parts(db_path, "", now)
+    lines = [live, ""] + paper.split("\n")[2:]
     if dashboard:
         lines += ["", dashboard]
     return "\n".join(lines)
 
 
-def main() -> None:
+def _post(token: str, chat: str, text: str) -> None:
     import requests
-    token, chat = os.environ.get("TELEGRAM_BOT_TOKEN"), os.environ.get("TELEGRAM_CHAT_ID")
-    if not token or not chat:
-        raise SystemExit("Add TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID as repository secrets.")
-    text = build(dashboard=os.environ.get("DASHBOARD_URL", ""))
     r = requests.post(f"https://api.telegram.org/bot{token}/sendMessage",
                       data={"chat_id": chat, "text": text, "disable_web_page_preview": "true"}, timeout=20)
     print(r.status_code)
     r.raise_for_status()
+
+
+def main() -> None:
+    """Live results -> the weather bot (TELEGRAM_*). Paper results -> the 'updates' bot
+    (UPDATES_TELEGRAM_*) when those secrets exist; otherwise one combined message as before."""
+    token, chat = os.environ.get("TELEGRAM_BOT_TOKEN"), os.environ.get("TELEGRAM_CHAT_ID")
+    if not token or not chat:
+        raise SystemExit("Add TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID as repository secrets.")
+    utok, uchat = os.environ.get("UPDATES_TELEGRAM_BOT_TOKEN"), os.environ.get("UPDATES_TELEGRAM_CHAT_ID")
+    dash = os.environ.get("DASHBOARD_URL", "")
+    if utok and uchat:
+        live, paper = build_parts(dashboard=dash)
+        _post(token, chat, live)
+        _post(utok, uchat, paper)
+    else:
+        _post(token, chat, build(dashboard=dash))
 
 
 if __name__ == "__main__":

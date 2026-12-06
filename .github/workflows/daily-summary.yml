@@ -1,7 +1,8 @@
 name: daily-summary
 
-# Sends a daily summary to Telegram: live (real money) on top, paper below.
-# Needs two repository secrets: TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID.
+# Sends a daily summary to Telegram: live (real money) to the weather bot (TELEGRAM_BOT_TOKEN/CHAT_ID),
+# paper to the 'updates' bot (UPDATES_TELEGRAM_BOT_TOKEN/CHAT_ID). Without the updates secrets,
+# one combined message goes to the weather bot as before.
 on:
   schedule:
     - cron: "40 12 * * *"   # 12:40 UTC = 8:40am EDT / 7:40am EST
@@ -24,6 +25,8 @@ jobs:
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          UPDATES_TELEGRAM_BOT_TOKEN: ${{ secrets.UPDATES_TELEGRAM_BOT_TOKEN }}
+          UPDATES_TELEGRAM_CHAT_ID: ${{ secrets.UPDATES_TELEGRAM_CHAT_ID }}
           LIVE_MODE: ${{ vars.LIVE_MODE || 'off' }}
           LIVE_START_EQUITY: ${{ vars.LIVE_START_EQUITY }}
           KALSHI_API_KEY_ID: ${{ secrets.KALSHI_API_KEY_ID }}

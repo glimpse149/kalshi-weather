@@ -50,3 +50,20 @@ def test_manual_bets_are_not_counted_as_bot_trades():
           {"ticker": "KXNFLGAME-26OCT05-BAL", "market_result": "yes", "revenue": 0, "settled_time": "2026-10-06T03:00:00Z"}]
     r = live.trade_results(fills, st, now=NOW, only=live.bot_series())
     assert r["all"] == {"settled": 1, "losses": 0, "pnl": 0.18}
+
+
+def test_paper_goes_to_updates_bot_when_set(monkeypatch, tmp_path):
+    from kalshi_weather import summary
+    posts = []
+    monkeypatch.setattr(summary, "_post", lambda tok, chat, text: posts.append((tok, text.split("\n")[0])))
+    monkeypatch.setattr(summary, "build_parts", lambda **kw: ("Kalshi weather - LIVE", "Kalshi weather PAPER"))
+    monkeypatch.setattr(summary, "build", lambda **kw: "combined")
+    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "WX"); monkeypatch.setenv("TELEGRAM_CHAT_ID", "1")
+    monkeypatch.delenv("UPDATES_TELEGRAM_BOT_TOKEN", raising=False)
+    monkeypatch.delenv("UPDATES_TELEGRAM_CHAT_ID", raising=False)
+    summary.main()
+    assert posts == [("WX", "combined")]                      # no updates bot: one message as before
+    posts.clear()
+    monkeypatch.setenv("UPDATES_TELEGRAM_BOT_TOKEN", "UPD"); monkeypatch.setenv("UPDATES_TELEGRAM_CHAT_ID", "2")
+    summary.main()
+    assert posts == [("WX", "Kalshi weather - LIVE"), ("UPD", "Kalshi weather PAPER")]
