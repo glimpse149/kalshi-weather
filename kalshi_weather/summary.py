@@ -1,6 +1,6 @@
-"""Daily Telegram summary: live (real money) on top, paper (fake money) below.
+"""Daily Telegram summary: real money to the weather bot, paper to the 'updates' bot.
 
-Each section has three lines: last 24 hours, all time, progress.
+Real-money message: title "🌤️ Weather", last 24 hours, all time, weather equity.
 Run: python -m kalshi_weather.summary   (needs TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID)
 """
 from __future__ import annotations
@@ -14,13 +14,12 @@ PAPER_TARGET = 600           # v2 base: about a month of trades (~20 brackets a 
 
 
 def live_lines(s: dict | None, start: float | None, error: str | None = None) -> list[str]:
-    head = "LIVE (real money)"
+    from .live import title
+    head = title(s["mode"] if s else "live")
     if error:
         return [head, f"Unavailable: {error}"]
     if s is None:
         return [head, "Off (dry run, no orders)"]
-    if s["mode"] == "demo":
-        head = "DEMO (fake exchange)"
     r = s.get("results")
     out = [head]
     if s.get("stopped"):
@@ -33,14 +32,10 @@ def live_lines(s: dict | None, start: float | None, error: str | None = None) ->
                    f"P&L ${d['pnl']:+.2f}")
         out.append(f"All time: {a['settled']} settled ({s['open_positions']} open), {a['losses']} losses, "
                    f"P&L ${a['pnl']:+.2f}")
-        out.append(f"Progress: {a['settled']} of {LIVE_TRIAL_TRADES} trial trades "
-                   f"({a['settled'] / LIVE_TRIAL_TRADES:.0%})")
     acct = f"Weather equity: ${s['equity']:.2f}"
     if start is not None:
         acct += f" (start ${start:.2f}, {s['pnl']:+.2f})"
     out.append(acct)
-    if s.get("other_pnl"):
-        out.append(f"Crypto/other P&L since Dec 6: ${s['other_pnl']:+.2f} (not in the weather stop)")
     return out
 
 
@@ -95,7 +90,7 @@ def build_parts(db_path: str = "ledger/paper.db", dashboard: str = "", now=None)
     except Exception as e:
         err = type(e).__name__
     now = now or datetime.now(timezone.utc)
-    live = [f"Kalshi weather - {now:%b %d}", ""] + live_lines(s, start, err)
+    live = live_lines(s, start, err)
     paper = [f"Kalshi weather PAPER - {now:%b %d}", ""] + paper_lines(db_path, now)
     if dashboard:
         live += ["", dashboard]

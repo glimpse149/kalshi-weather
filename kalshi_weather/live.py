@@ -56,6 +56,9 @@ MAX_OPEN_COST = 1100.0         # 2026-12-06: weather positions only (was $1,600 
 MIN_NO_CENTS, MAX_NO_CENTS = 98, 99   # YES bid 1-2c only: 0 losses in 533 upstream trades
 STOP_LOSS = 61.0               # 2026-11-15: $61 below LIVE_START_EQUITY; rides out 2 regular or 1 doubled loss
 OTHER_PNL_FROM = datetime(2026, 12, 6, tzinfo=timezone.utc)
+CRYPTO_START_ENV = "CRYPTO_START_EQUITY"   # 2026-12-06: crypto's share of the account (repo variable, default 0).
+                               # Weather equity = whole account - crypto's start - crypto P&L, so the two add up.
+                               # Lower LIVE_START_EQUITY by the same amount when setting it, or the stop fires.
                                # 2026-12-06: the account is shared with the crypto bot. Wins/losses on any
                                # non-weather market settled from this date are taken out of the stop's equity,
                                # so a crypto loss can't stop the weather bot (and a crypto win can't hide a
@@ -222,7 +225,12 @@ def accounts(auth, positions: list[dict]) -> tuple[float, float, float, float]:
         other = other_pnl(auth.settlements(), bot_series())
     except Exception:
         other = 0.0
-    return cash, open_cost(positions, bot_series()), round(cash + open_cost(positions) - other, 2), other
+    try:
+        crypto_start = float(os.environ.get(CRYPTO_START_ENV) or 0)
+    except ValueError:
+        crypto_start = 0.0
+    return (cash, open_cost(positions, bot_series()),
+            round(cash + open_cost(positions) - other - crypto_start, 2), other)
 
 
 def held_tickers(positions: list[dict], orders: list[dict]) -> set[str]:
@@ -242,6 +250,11 @@ def mode_settings(mode: str) -> tuple[str, str, str]:
     if not os.environ.get(kid) or not os.environ.get(pem):
         raise LiveError(f"LIVE_MODE={mode} needs the {kid} and {pem} secrets")
     return base, os.environ[kid], os.environ[pem]
+
+
+def title(mode: str = "live") -> str:
+    """Message title. The weather bot's Telegram is real money only, so live needs no label."""
+    return "🌤️ Weather" + (" (DEMO)" if mode == "demo" else "")
 
 
 def telegram(text: str) -> None:
@@ -452,7 +465,7 @@ def manage(mode: str, market, auth: AuthClient, now=None, start_equity: float | 
              + [f"BOUGHT AGAIN {x['count']}x NO {x['ticker']} @ {x['no_cents']}c ({x['status']})"
                 for x in out["added"]])
     if lines:
-        telegram(f"Kalshi {mode} bot managed {len(lines)} position(s):\n" + "\n".join(lines))
+        telegram(f"{title(mode)}: managed {len(lines)} position(s)\n" + "\n".join(lines))
     return out
 
 
@@ -477,7 +490,7 @@ def run(mode: str, market, auth: AuthClient | None = None, cities=None, now=None
         result["stopped"] = f"equity ${equity:.2f} is more than ${STOP_LOSS:.0f} below start ${start_equity:.2f}"
         log("STOP: loss limit reached; no new orders")
         if plan:
-            telegram(f"Kalshi live bot STOPPED: {result['stopped']}. {len(plan)} order(s) skipped. "
+            telegram(f"{title(mode)} STOPPED: {result['stopped']}. {len(plan)} order(s) skipped. "
                      f"Review, then raise LIVE_START_EQUITY to re-arm.")
         return result
     held = held_tickers(positions, orders)
@@ -510,9 +523,9 @@ def run(mode: str, market, auth: AuthClient | None = None, cities=None, now=None
         log(f"ORDER {mode.upper()} buy {p['count']}x NO {p['ticker']} @ {p['no_cents']}c -> {o.get('status')}")
     if result["placed"]:
         lines = [f"{x['count']}x NO {x['ticker']} @ {x['no_cents']}c ({x['status']})" for x in result["placed"]]
-        telegram(f"Kalshi {mode} bot placed {len(lines)} order(s):\n" + "\n".join(lines))
+        telegram(f"{title(mode)}: placed {len(lines)} order(s)\n" + "\n".join(lines))
     if errors:      # one message per run, not one per order
-        telegram(f"Kalshi {mode} bot: {len(errors)} order(s) failed, nothing bought for them.\n"
+        telegram(f"{title(mode)}: {len(errors)} order(s) failed, nothing bought for them.\n"
                  + "\n".join(errors[:3]) + (f"\n...and {len(errors) - 3} more" if len(errors) > 3 else ""))
     return result
 

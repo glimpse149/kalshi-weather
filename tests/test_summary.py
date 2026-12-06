@@ -28,14 +28,15 @@ def test_message_order_live_on_top_paper_below(tmp_path):
          "results": {"day": {"new": 3, "settled": 1, "losses": 0, "pnl": 0.18},
                      "all": {"settled": 1, "losses": 0, "pnl": 0.18}}}
     text = "\n".join(summary.live_lines(s, 150.0) + [""] + summary.paper_lines(str(tmp_path / "none.db"), NOW))
-    assert text.index("LIVE (real money)") < text.index("PAPER (fake money)")
+    assert text.startswith("🌤️ Weather\n") and "LIVE" not in text
+    assert text.index("🌤️ Weather") < text.index("PAPER (fake money)")
     assert "Last 24h: 3 new trades, 1 settled, 0 losses, P&L $+0.18" in text
-    assert "Progress: 1 of 100 trial trades (1%)" in text
+    assert "Progress" not in text.split("PAPER")[0]
     assert "Weather equity: $150.18 (start $150.00, +0.18)" in text
 
 
 def test_live_off_and_errors():
-    assert summary.live_lines(None, None) == ["LIVE (real money)", "Off (dry run, no orders)"]
+    assert summary.live_lines(None, None) == ["🌤️ Weather", "Off (dry run, no orders)"]
     assert summary.live_lines(None, None, "LiveError")[1] == "Unavailable: LiveError"
 
 
@@ -87,3 +88,16 @@ def test_post_retries_connection_reset(monkeypatch):
     monkeypatch.setattr("time.sleep", lambda s: None)
     summary._post("T", "1", "hi")
     assert len(calls) == 3
+
+
+def test_crypto_share_comes_out_of_weather_equity(monkeypatch):
+    from kalshi_weather import live
+
+    class A:
+        def balance(self): return 1380.87
+        def settlements(self): return []
+    pos = [{"ticker": "KXHIGHNY-26DEC07-B60.5", "position": -30, "market_exposure_dollars": "219.13"}]
+    monkeypatch.delenv("CRYPTO_START_EQUITY", raising=False)
+    assert live.accounts(A(), pos)[2] == 1600.00
+    monkeypatch.setenv("CRYPTO_START_EQUITY", "450")
+    assert live.accounts(A(), pos)[2] == 1150.00

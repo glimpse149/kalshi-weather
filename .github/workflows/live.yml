@@ -30,6 +30,7 @@ jobs:
     env:
       LIVE_MODE: ${{ vars.LIVE_MODE || 'off' }}
       LIVE_START_EQUITY: ${{ vars.LIVE_START_EQUITY }}
+      CRYPTO_START_EQUITY: ${{ vars.CRYPTO_START_EQUITY }}
       KALSHI_API_KEY_ID: ${{ secrets.KALSHI_API_KEY_ID }}
       KALSHI_PRIVATE_KEY: ${{ secrets.KALSHI_PRIVATE_KEY }}
       KALSHI_DEMO_KEY_ID: ${{ secrets.KALSHI_DEMO_KEY_ID }}

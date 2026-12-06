@@ -160,7 +160,8 @@ def main(argv=None):
             from .live import telegram
             msg = f"live: could not load Kalshi keys ({type(e).__name__}: {str(e)[:120]})"
             print(msg)
-            telegram("Kalshi bot: " + msg)
+            from .live import title
+            telegram(f"{title()}: " + msg)
             raise SystemExit(1)
         if a.check:
             if auth is None:
@@ -168,9 +169,9 @@ def main(argv=None):
                 return
             s = status(mode, auth, start)
             print(f"{mode}: API keys OK, {s['open_positions']} open position(s)")
-            from .live import telegram
-            telegram(f"Kalshi {mode} check OK: cash ${s['cash']:.2f}, open ${s['open_cost']:.2f}, "
-                     f"equity ${s['equity']:.2f}" + (f", P&L ${s['pnl']:+.2f}" if s["pnl"] is not None else ""))
+            from .live import telegram, title
+            telegram(f"{title(mode)} check OK: cash ${s['cash']:.2f}, weather open ${s['open_cost']:.2f}, "
+                     f"weather equity ${s['equity']:.2f}" + (f", P&L ${s['pnl']:+.2f}" if s["pnl"] is not None else ""))
             return
         market = KalshiClient(auth.base_url if auth else KALSHI_PROD)
         cities = [CITIES[k] for k in LIVE_CITIES]
