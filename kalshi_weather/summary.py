@@ -35,10 +35,12 @@ def live_lines(s: dict | None, start: float | None, error: str | None = None) ->
                    f"P&L ${a['pnl']:+.2f}")
         out.append(f"Progress: {a['settled']} of {LIVE_TRIAL_TRADES} trial trades "
                    f"({a['settled'] / LIVE_TRIAL_TRADES:.0%})")
-    acct = f"Account: ${s['equity']:.2f}"
+    acct = f"Weather equity: ${s['equity']:.2f}"
     if start is not None:
         acct += f" (start ${start:.2f}, {s['pnl']:+.2f})"
     out.append(acct)
+    if s.get("other_pnl"):
+        out.append(f"Crypto/other P&L since Dec 6: ${s['other_pnl']:+.2f} (not in the weather stop)")
     return out
 
 

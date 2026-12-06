@@ -51,9 +51,15 @@ LIVE_HOUR = 17                 # window start, local time
 LIVE_LAST_HOUR = 21            # window end: trades up to 9:59pm local
 CONTRACTS = 30                 # 2026-11-06: 30 contracts on the safest brackets only (was 20 at 96-99c)
 MAX_ORDERS_PER_CITY_DAY = 3
-MAX_OPEN_COST = 1600.0         # 2026-11-15: $1,600 account; worst case 2 days x 18 trades + 18 buy-agains
+MAX_OPEN_COST = 1100.0         # 2026-12-06: weather positions only (was $1,600 for the whole account). Peak use
+                               # Nov 7-Dec 6 replay ~$800 + buy-agains; the rest of the account is for crypto.
 MIN_NO_CENTS, MAX_NO_CENTS = 98, 99   # YES bid 1-2c only: 0 losses in 533 upstream trades
 STOP_LOSS = 61.0               # 2026-11-15: $61 below LIVE_START_EQUITY; rides out 2 regular or 1 doubled loss
+OTHER_PNL_FROM = datetime(2026, 12, 6, tzinfo=timezone.utc)
+                               # 2026-12-06: the account is shared with the crypto bot. Wins/losses on any
+                               # non-weather market settled from this date are taken out of the stop's equity,
+                               # so a crypto loss can't stop the weather bot (and a crypto win can't hide a
+                               # weather loss). Open non-weather positions count at cost, so they're neutral.
 ORDER_TTL = 300                # seconds a limit order may rest before it expires
 STOP_NO_CENTS = 70             # late sell: NO bid below this...
 STOP_FROM_HOUR = 18            # ...from 6pm local on the event day (its last 6 hours)
@@ -178,15 +184,45 @@ def _cents(d: dict, name: str) -> float:
     return float(d.get(name) or 0) / 100.0
 
 
-def open_cost(positions: list[dict]) -> float:
-    """Dollars currently tied up in open positions (Kalshi's market exposure)."""
+def open_cost(positions: list[dict], only: tuple[str, ...] | None = None) -> float:
+    """Dollars currently tied up in open positions (Kalshi's market exposure).
+    `only`: ticker prefixes to count (the weather series); None counts the whole account."""
     tot = 0.0
     for p in positions:
         if not float(p.get("position") or p.get("position_fp") or 0):
             continue
+        if only and not (p.get("ticker") or "").startswith(only):
+            continue
         exp = _cents(p, "market_exposure")
         tot += exp if exp else _cents(p, "total_cost")
     return round(tot, 2)
+
+
+def other_pnl(settlements: list[dict], only: tuple[str, ...], since: datetime = OTHER_PNL_FROM) -> float:
+    """Realized P&L of markets NOT matching `only` (crypto bot, manual bets) settled since `since`:
+    payout - YES cost - NO cost - fees, straight from Kalshi's settlement records."""
+    tot = 0.0
+    for s in settlements:
+        t = s.get("ticker") or s.get("market_ticker") or ""
+        if t.startswith(only):
+            continue
+        w = _when(s, "settled_time", "ts")
+        if w is None or w < since:
+            continue
+        tot += (_cents(s, "revenue") - _cents(s, "yes_total_cost") - _cents(s, "no_total_cost")
+                - _num(s, "fee_cost"))
+    return round(tot, 2)
+
+
+def accounts(auth, positions: list[dict]) -> tuple[float, float, float, float]:
+    """(cash, weather open cost, weather equity for the stop, other P&L since OTHER_PNL_FROM).
+    If settlements can't be read, other P&L is taken as 0 (the old whole-account stop: stricter)."""
+    cash = auth.balance()
+    try:
+        other = other_pnl(auth.settlements(), bot_series())
+    except Exception:
+        other = 0.0
+    return cash, open_cost(positions, bot_series()), round(cash + open_cost(positions) - other, 2), other
 
 
 def held_tickers(positions: list[dict], orders: list[dict]) -> set[str]:
@@ -340,8 +376,8 @@ def manage(mode: str, market, auth: AuthClient, now=None, start_equity: float | 
     out = {"sold": [], "added": [], "skipped": []}
     positions, orders = auth.positions(), auth.resting_orders()
     resting = {o.get("ticker") for o in orders}
-    cash, tied = auth.balance(), open_cost(positions)
-    stopped = start_equity is not None and cash + tied < start_equity - STOP_LOSS
+    cash, tied, equity, _ = accounts(auth, positions)
+    stopped = start_equity is not None and equity < start_equity - STOP_LOSS
     added = None
     for p in positions:
         t = p.get("ticker") or ""
@@ -435,9 +471,8 @@ def run(mode: str, market, auth: AuthClient | None = None, cities=None, now=None
     if start_equity is None:
         raise LiveError("set the LIVE_START_EQUITY repository variable (e.g. 150)")
     positions, orders = auth.positions(), auth.resting_orders()
-    cash, tied = auth.balance(), open_cost(positions)
-    equity = cash + tied
-    result.update(equity=round(equity, 2), cash=round(cash, 2), open_cost=tied)
+    cash, tied, equity, other = accounts(auth, positions)
+    result.update(other_pnl=other, equity=round(equity, 2), cash=round(cash, 2), open_cost=tied)
     if equity < start_equity - STOP_LOSS:
         result["stopped"] = f"equity ${equity:.2f} is more than ${STOP_LOSS:.0f} below start ${start_equity:.2f}"
         log("STOP: loss limit reached; no new orders")
@@ -564,14 +599,14 @@ def trade_results(fills: list[dict], settlements: list[dict], now=None, only=Non
 def status(mode: str, auth: AuthClient, start_equity: float | None) -> dict:
     """Account snapshot plus per-trade results, for the daily summary."""
     positions = auth.positions()
-    cash, tied = auth.balance(), open_cost(positions)
+    cash, tied, eq, other = accounts(auth, positions)
     try:
         results = trade_results(auth.fills(), auth.settlements(), only=bot_series())
     except LiveError:
         results = None
-    eq = cash + tied
-    return {"mode": mode, "cash": round(cash, 2), "open_cost": tied, "equity": round(eq, 2),
-            "open_positions": sum(1 for p in positions if float(p.get("position") or p.get("position_fp") or 0)),
+    return {"mode": mode, "cash": round(cash, 2), "open_cost": tied, "equity": round(eq, 2), "other_pnl": other,
+            "open_positions": sum(1 for p in positions if float(p.get("position") or p.get("position_fp") or 0)
+                                  and (p.get("ticker") or "").startswith(bot_series())),
             "results": results,
             "pnl": None if start_equity is None else round(eq - start_equity, 2),
             "stopped": start_equity is not None and eq < start_equity - STOP_LOSS}

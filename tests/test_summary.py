@@ -31,7 +31,7 @@ def test_message_order_live_on_top_paper_below(tmp_path):
     assert text.index("LIVE (real money)") < text.index("PAPER (fake money)")
     assert "Last 24h: 3 new trades, 1 settled, 0 losses, P&L $+0.18" in text
     assert "Progress: 1 of 100 trial trades (1%)" in text
-    assert "Account: $150.18 (start $150.00, +0.18)" in text
+    assert "Weather equity: $150.18 (start $150.00, +0.18)" in text
 
 
 def test_live_off_and_errors():

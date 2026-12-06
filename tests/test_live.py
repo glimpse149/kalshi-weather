@@ -57,6 +57,9 @@ class FakeAuth:
     def fills(self):
         return getattr(self, "fill_list", [])
 
+    def settlements(self):
+        return getattr(self, "settle_list", [])
+
 
 @pytest.fixture(autouse=True)
 def no_telegram(monkeypatch):
@@ -129,10 +132,43 @@ def test_never_doubles_a_held_ticker():
 
 
 def test_open_cost_cap():
-    held = [{"ticker": "OTHER", "position": -1600, "market_exposure_dollars": "1595.00"}]
-    a = FakeAuth(cash=40, positions=held)
-    r = live.run("live", FakeMarket(books()), a, cities=nyc(), now=NOW, start_equity=1600, log=lambda *_: None)
+    held = [{"ticker": "KXHIGHCHI-26NOV05-B60.5", "position": -1100, "market_exposure_dollars": "1095.00"}]
+    a = FakeAuth(cash=400, positions=held)
+    r = live.run("live", FakeMarket(books()), a, cities=nyc(), now=NOW, start_equity=1495, log=lambda *_: None)
     assert a.sent == [] and all(why == "open-cost cap" for _, why in r["skipped"])
+
+
+def test_crypto_positions_dont_count_toward_weather_cap():
+    held = [{"ticker": "KXXRPD-26DEC0611-T0.7799", "position": -100, "market_exposure_dollars": "1500.00"}]
+    a = FakeAuth(cash=400, positions=held)
+    r = live.run("live", FakeMarket(books()), a, cities=nyc(), now=NOW, start_equity=1900, log=lambda *_: None)
+    assert len(a.sent) == 3 and r["open_cost"] == 0
+
+
+def settle(ticker, revenue, cost, when="2026-12-07T16:00:00Z"):
+    # real Kalshi field names/units: revenue in cents, *_total_cost_dollars and fee_cost in dollars
+    return {"ticker": ticker, "revenue": revenue, "no_total_cost_dollars": f"{cost / 100:.4f}",
+            "yes_total_cost_dollars": "0.0000", "fee_cost": "0.1100", "settled_time": when}
+
+
+def test_crypto_loss_does_not_trip_weather_stop():
+    a = FakeAuth(cash=1500.0)                       # was 1598.61; a 100-contract crypto loss took $98.61
+    a.settle_list = [settle("KXXRPD-26DEC0711-T0.7799", 0, 9850)]
+    r = live.run("live", FakeMarket(books()), a, cities=nyc(), now=NOW, start_equity=1600, log=lambda *_: None)
+    assert r["stopped"] is None and len(a.sent) == 3 and r["other_pnl"] == -98.61
+
+
+def test_crypto_win_cannot_hide_weather_loss():
+    a = FakeAuth(cash=1530.0)                       # weather lost ~$90, crypto won $20
+    a.settle_list = [settle("KXXRPD-26DEC0711-T0.7799", 10000, 9800)] * 10    # +$1.89 x 10
+    r = live.run("live", FakeMarket(books()), a, cities=nyc(), now=NOW, start_equity=1600, log=lambda *_: None)
+    assert r["stopped"]                              # 1530 - 18.9 = 1511.1 < 1600 - 61
+
+
+def test_old_other_bets_and_weather_settlements_ignored():
+    s = [settle("KXXRPD-26NOV20-T1", 0, 9850, when="2026-11-20T16:00:00Z"),   # before Dec 6
+         settle("KXHIGHNY-26DEC07-B60.5", 0, 2940)]                           # weather: already in cash
+    assert live.other_pnl(s, live.bot_series()) == 0
 
 
 def test_loss_limit_stops_all_orders():
@@ -292,7 +328,7 @@ def test_buy_again_outside_band_or_thin_book():
 def test_buy_again_respects_stop_cap_and_cash():
     a, _ = manage((0.10, 50, 0.12), EVENT_3PM, start=2000)          # equity far below start: stopped
     assert not a.sent
-    big = FakeAuth(cash=1500, positions=held() + [{"ticker": "X", "position": -10, "market_exposure": 159000}])
+    big = FakeAuth(cash=1500, positions=held() + [{"ticker": "KXHIGHCHI-26NOV05-B60.5", "position": -10, "market_exposure": 109000}])
     a, r = manage((0.10, 50, 0.12), EVENT_3PM, auth=big)
     assert not a.sent and r["skipped"] == [(T, "open-cost cap")]
     poor = FakeAuth(cash=10, positions=held())
