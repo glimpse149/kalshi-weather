@@ -132,7 +132,7 @@ def test_never_doubles_a_held_ticker():
 
 
 def test_open_cost_cap():
-    held = [{"ticker": "KXHIGHCHI-26NOV05-B60.5", "position": -850, "market_exposure_dollars": "845.00"}]
+    held = [{"ticker": "KXHIGHCHI-26NOV05-B60.5", "position": -450, "market_exposure_dollars": "445.00"}]
     a = FakeAuth(cash=400, positions=held)
     r = live.run("live", FakeMarket(books()), a, cities=nyc(), now=NOW, start_equity=1495, log=lambda *_: None)
     assert a.sent == [] and all(why == "open-cost cap" for _, why in r["skipped"])
@@ -328,7 +328,7 @@ def test_buy_again_outside_band_or_thin_book():
 def test_buy_again_respects_stop_cap_and_cash():
     a, _ = manage((0.10, 50, 0.12), EVENT_3PM, start=2000)          # equity far below start: stopped
     assert not a.sent
-    big = FakeAuth(cash=1500, positions=held() + [{"ticker": "KXHIGHCHI-26NOV05-B60.5", "position": -10, "market_exposure": 84000}])
+    big = FakeAuth(cash=1500, positions=held() + [{"ticker": "KXHIGHCHI-26NOV05-B60.5", "position": -10, "market_exposure": 44000}])
     a, r = manage((0.10, 50, 0.12), EVENT_3PM, auth=big)
     assert not a.sent and r["skipped"] == [(T, "open-cost cap")]
     poor = FakeAuth(cash=10, positions=held())

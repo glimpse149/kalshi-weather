@@ -51,7 +51,7 @@ LIVE_HOUR = 17                 # window start, local time
 LIVE_LAST_HOUR = 21            # window end: trades up to 9:59pm local
 CONTRACTS = 30                 # 2026-11-06: 30 contracts on the safest brackets only (was 20 at 96-99c)
 MAX_ORDERS_PER_CITY_DAY = 3
-MAX_OPEN_COST = 850.0          # 2026-12-07: weather share ~$815 after crypto went to $700 (was $1,100). Peak use
+MAX_OPEN_COST = 450.0          # 2026-12-07 night: weather share ~$458 after ~$392 moved to crypto (ETH loss). Was $850. Peak use
                                # Nov 7-Dec 6 replay ~$800 + buy-agains; the rest of the account is for crypto.
 MIN_NO_CENTS, MAX_NO_CENTS = 98, 99   # YES bid 1-2c only: 0 losses in 533 upstream trades
 STOP_LOSS = 61.0               # 2026-11-15: $61 below LIVE_START_EQUITY; rides out 2 regular or 1 doubled loss
